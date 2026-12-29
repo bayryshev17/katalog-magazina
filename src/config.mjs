@@ -29,7 +29,7 @@ export function createConfig(env = process.env) {
 
   const publicUrl = normalizePublicUrl(env.PUBLIC_URL);
   const port = Number(env.PORT || 3000);
-  const host = env.HOST || '0.0.0.0';
+  const host = env.HOST || '127.0.0.1';
   const timeZone = env.TIMEZONE || DEFAULT_TIMEZONE;
 
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
