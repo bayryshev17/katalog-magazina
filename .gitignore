@@ -5,3 +5,7 @@ data-*/
 screenshots/art/
 screenshots/art-dress.jpg
 *.log
+beget/storage/*.sqlite
+beget/storage/*.sqlite-*
+beget/media/*.webp
+beget-upload.zip

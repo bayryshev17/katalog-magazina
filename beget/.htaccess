@@ -1,0 +1,26 @@
+DirectoryIndex index.php
+AddDefaultCharset UTF-8
+Options -Indexes
+
+php_value upload_max_filesize 20M
+php_value post_max_size 64M
+php_value max_file_uploads 20
+php_value max_execution_time 180
+php_value max_input_time 180
+php_value memory_limit 256M
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteBase /
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^ index.php [QSA,L]
+</IfModule>
+
+<IfModule mod_expires.c>
+    ExpiresActive On
+    ExpiresByType image/webp "access plus 1 year"
+    ExpiresByType image/svg+xml "access plus 1 month"
+    ExpiresByType text/css "access plus 1 hour"
+    ExpiresByType application/javascript "access plus 1 hour"
+</IfModule>
