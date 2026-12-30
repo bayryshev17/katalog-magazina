@@ -52,6 +52,7 @@ import {
 } from './utils.mjs';
 import {
   adminProductsPage,
+  bulkProductFormPage,
   loginPage,
   productFormPage,
   settingsPage,
@@ -358,6 +359,7 @@ export function createApp(options = {}) {
       products,
       saved: req.query.saved === '1',
       notFound: req.query.notfound === '1',
+      added: parsePositiveInteger(req.query.added) || 0,
     }));
   });
 
@@ -464,6 +466,14 @@ export function createApp(options = {}) {
   app.get('/admin/products/new', requireAdminPage, (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.type('html').send(productFormPage({
+      shopName: shopName(),
+      session: req.adminSession,
+    }));
+  });
+
+  app.get('/admin/products/bulk', requireAdminPage, (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.type('html').send(bulkProductFormPage({
       shopName: shopName(),
       session: req.adminSession,
     }));

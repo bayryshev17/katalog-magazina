@@ -192,6 +192,48 @@ try {
 
   assert.equal(await adminPage.locator('.admin-card').count(), DEMO_PRODUCTS.length);
 
+  await adminPage.getByRole('link', { name: 'Добавить несколько' }).click();
+  await adminPage.waitForURL('**/admin/products/bulk');
+  await auditAccessibility(adminPage, 'Групповое добавление');
+  await assertNoHorizontalOverflow(adminPage, 'Групповое добавление');
+
+  const bulkFiles = DEMO_PRODUCTS.slice(0, 3)
+    .map((product) => imageFiles.get(product.title)[0])
+    .filter(Boolean);
+  assert.equal(bulkFiles.length, 3);
+
+  await adminPage.locator('#bulk-photo-input').setInputFiles(bulkFiles);
+  await adminPage.waitForFunction(
+    () => document.querySelectorAll('#bulk-photo-grid .photo-tile').length === 3,
+    null,
+    { timeout: 30000 },
+  );
+  await adminPage.waitForFunction(
+    () => document.querySelector('#bulk-photo-status')?.textContent?.includes('Фото готовы'),
+    null,
+    { timeout: 30000 },
+  );
+
+  await adminPage.locator('#bulk-name').fill('Платье');
+  await adminPage.locator('.choice').filter({ hasText: 'Женская одежда' }).click();
+  await adminPage.waitForTimeout(300);
+  await adminPage.screenshot({ path: path.join(SCREENSHOTS_DIR, 'mobile-bulk.png') });
+
+  await adminPage.locator('#bulk-save-button').click();
+  await adminPage.waitForURL('**/admin?added=3', { timeout: 60000 });
+  await adminPage.locator('.notice--success').waitFor();
+  assert.match(await adminPage.locator('.notice--success').innerText(), /Добавлено 3 товара/);
+  assert.equal(await adminPage.locator('.admin-card').count(), DEMO_PRODUCTS.length + 3);
+
+  const bulkProducts = db.prepare('SELECT id, sizes FROM products WHERE name = ? ORDER BY id').all('Платье');
+  assert.equal(bulkProducts.length, 3);
+  assert.ok(bulkProducts.every((product) => JSON.parse(product.sizes).length === 0));
+  const bulkIds = bulkProducts.map((product) => product.id);
+  const bulkImages = db.prepare(
+    `SELECT COUNT(*) AS count FROM product_images WHERE product_id IN (${bulkIds.map(() => '?').join(',')})`,
+  ).get(...bulkIds);
+  assert.equal(bulkImages.count, 3);
+
   await adminPage.goto(`${baseUrl}/admin`);
   await waitForImages(adminPage);
   await assertNoHorizontalOverflow(adminPage, 'Админка');

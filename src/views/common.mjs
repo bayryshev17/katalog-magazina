@@ -65,11 +65,13 @@ export function renderDocument({
   csrfToken = null,
   themeColor = '#fbf6ef',
 }) {
+  const assetVersion = '20261230-2';
+  const withVersion = (href) => (href.includes('?') ? href : `${href}?v=${assetVersion}`);
   const styleLinks = ['/assets/css/base.css', ...styles]
-    .map((href) => `<link rel="stylesheet" href="${e(href)}">`)
+    .map((href) => `<link rel="stylesheet" href="${e(withVersion(href))}">`)
     .join('');
   const scriptTags = scripts
-    .map((href) => `<script src="${e(href)}" defer></script>`)
+    .map((href) => `<script src="${e(withVersion(href))}" defer></script>`)
     .join('');
 
   const meta = [];

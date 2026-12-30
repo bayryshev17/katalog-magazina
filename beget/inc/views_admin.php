@@ -118,10 +118,11 @@ function admin_product_card(array $product): string
   </article>';
 }
 
-function admin_products_page(string $shopName, array $session, array $products, bool $saved = false, bool $notFound = false): string
+function admin_products_page(string $shopName, array $session, array $products, bool $saved = false, bool $notFound = false, int $added = 0): string
 {
     $count = count($products);
     $cards = implode('', array_map('admin_product_card', $products));
+    $addedWord = plural_ru($added, 'товар', 'товара', 'товаров');
 
     $body = '<div class="container">
     <div class="admin-page-head">
@@ -132,12 +133,19 @@ function admin_products_page(string $shopName, array $session, array $products, 
     </div>
 
     ' . ($saved ? success_notice('Сохранено. Товар уже на сайте.') : '') . '
+    ' . ($added > 0 ? success_notice('Добавлено ' . $added . ' ' . $addedWord . '. Они уже на сайте.') : '') . '
     ' . ($notFound ? alert_box('Товар не найден. Возможно, он уже удалён.') : '') . '
 
-    <a class="btn btn-primary btn-add" href="/admin/products/new">
-      ' . icon_svg('plus', 'btn-add__icon') . '
-      <span>Добавить товар</span>
-    </a>
+    <div class="admin-add-actions">
+      <a class="btn btn-primary btn-add" href="/admin/products/new">
+        ' . icon_svg('plus', 'btn-add__icon') . '
+        <span>Добавить товар</span>
+      </a>
+      <a class="btn btn-outline btn-bulk" href="/admin/products/bulk">
+        ' . icon_svg('camera', 'btn-add__icon') . '
+        <span>Добавить несколько</span>
+      </a>
+    </div>
 
     <div class="admin-list-head">
       <span>' . $count . ' ' . plural_ru($count, 'товар', 'товара', 'товаров') . '</span>
@@ -248,7 +256,7 @@ function admin_product_form_page(string $shopName, array $session, ?array $produ
       </div>
     </div>
 
-    <form class="admin-form product-form" id="product-form" novalidate data-mode="' . ($isEdit ? 'edit' : 'create') . '" data-product-id="' . $productId . '">
+    <form class="admin-form product-form" id="product-form" novalidate data-mode="' . ($isEdit ? 'edit' : 'create') . '" data-product-id="' . $productId . '" data-photo-field="photos[]">
       <div class="form-error" id="form-error" role="alert" hidden></div>
 
       <section class="form-card">
@@ -319,6 +327,88 @@ function admin_product_form_page(string $shopName, array $session, ?array $produ
         'products',
         $session,
         $isEdit ? 'Изменение товара' : 'Новый товар',
+        $body,
+        'has-save-bar'
+    );
+}
+
+function admin_bulk_product_form_page(string $shopName, array $session): string
+{
+    $categoryChoices = '';
+    foreach (CATEGORIES as $slug => $label) {
+        $categoryChoices .= '<label class="choice">
+          <input type="radio" name="category" value="' . e($slug) . '">
+          <span class="choice__box">' . category_icon($slug, 'choice__icon') . '<span>' . e($label) . '</span></span>
+        </label>';
+    }
+
+    $body = '<div class="container">
+    <a class="back-link admin-back" href="/admin">
+      ' . icon_svg('arrow-left') . '
+      <span>К товарам</span>
+    </a>
+
+    <div class="admin-page-head">
+      <div>
+        <h1>Несколько товаров</h1>
+        <p>Выберите фотографии — каждое фото станет отдельной карточкой. Название и категория будут общими. Размеры можно добавить позже: пока их нет, карточка будет с пометкой «Нет в наличии».</p>
+      </div>
+    </div>
+
+    <form class="admin-form product-form" id="bulk-form" novalidate data-photo-field="photos[]">
+      <div class="form-error" id="bulk-form-error" role="alert" hidden></div>
+
+      <section class="form-card">
+        <h2 class="form-card__title">Фото товаров</h2>
+        <p class="form-card__hint">Можно выбрать сразу несколько фотографий. Фото автоматически уменьшатся. Каждое фото станет отдельным товаром.</p>
+
+        <div class="photo-picker">
+          <input class="visually-hidden" id="bulk-photo-input" type="file" accept="image/*" multiple>
+          <label class="photo-picker__label" for="bulk-photo-input">
+            <span class="photo-picker__icon" aria-hidden="true">' . icon_svg('camera') . '</span>
+            <span class="photo-picker__title">Выбрать фотографии</span>
+            <span class="photo-picker__hint">Можно выбрать сразу несколько</span>
+          </label>
+        </div>
+
+        <p class="photo-count" id="bulk-photo-count">0 из 30</p>
+        <div class="photo-grid" id="bulk-photo-grid"></div>
+        <p class="photo-status" id="bulk-photo-status" role="status"></p>
+        <p class="field-error" id="bulk-photo-error" role="alert" hidden></p>
+        <p class="photo-tip">У каждого товара будет по одному фото. Порядок выбора не важен.</p>
+      </section>
+
+      <section class="form-card">
+        <div class="field">
+          <label for="bulk-name">Название для всех товаров</label>
+          <input class="input" id="bulk-name" name="title" type="text" placeholder="Например, Платье" maxlength="120" autocomplete="off" required>
+          <p class="field__hint">Потом название можно поменять в каждой карточке отдельно.</p>
+          <p class="field-error" id="bulk-title-error" role="alert" hidden></p>
+        </div>
+      </section>
+
+      <section class="form-card">
+        <fieldset class="field">
+          <legend class="field__label">Категория для всех товаров</legend>
+          <p class="field__hint">Все товары попадут в выбранную категорию. Потом категорию можно поменять у каждого товара.</p>
+          <div class="choice-grid">
+            ' . $categoryChoices . '
+          </div>
+          <p class="field-error" id="bulk-category-error" role="alert" hidden></p>
+        </fieldset>
+      </section>
+
+      <div class="save-bar">
+        <button class="btn btn-primary save-button" type="submit" id="bulk-save-button">Добавить товары</button>
+      </div>
+    </form>
+  </div>';
+
+    return render_admin_page(
+        $shopName,
+        'products',
+        $session,
+        'Несколько товаров',
         $body,
         'has-save-bar'
     );

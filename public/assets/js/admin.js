@@ -1,5 +1,6 @@
 (() => {
   const MAX_PHOTOS = 10;
+  const MAX_BULK_PHOTOS = 30;
   const csrfToken = document.querySelector('meta[name="csrf-token"]')?.content || '';
 
   const iconClose = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg>';
@@ -94,6 +95,7 @@
     const saveButton = document.getElementById('save-button');
     const mode = productForm.dataset.mode || 'create';
     const productId = productForm.dataset.productId || '';
+    const photoField = productForm.dataset.photoField || 'photos';
     const newFiles = new Map();
     const removedExistingIds = new Set();
     let processing = false;
@@ -432,7 +434,7 @@
       formData.append('sizes', JSON.stringify(sizesResult.sizes));
       formData.append('removeImageIds', JSON.stringify(Array.from(removedExistingIds)));
       formData.append('order', JSON.stringify(orderTokens));
-      orderedFiles.forEach((file) => formData.append('photos', file, file.name));
+      orderedFiles.forEach((file) => formData.append(photoField, file, file.name));
 
       const originalLabel = saveButton.textContent;
       saveButton.disabled = true;
@@ -455,6 +457,334 @@
         const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
         formError.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
       }
+    });
+
+    updatePhotoUi();
+  }
+
+  /* Групповое добавление: одно фото = один товар */
+
+  const bulkForm = document.getElementById('bulk-form');
+
+  if (bulkForm) {
+    const photoInput = document.getElementById('bulk-photo-input');
+    const photoGrid = document.getElementById('bulk-photo-grid');
+    const photoCount = document.getElementById('bulk-photo-count');
+    const photoStatus = document.getElementById('bulk-photo-status');
+    const photoPicker = bulkForm.querySelector('.photo-picker');
+    const photoError = document.getElementById('bulk-photo-error');
+    const titleInput = document.getElementById('bulk-name');
+    const categoryError = document.getElementById('bulk-category-error');
+    const formError = document.getElementById('bulk-form-error');
+    const saveButton = document.getElementById('bulk-save-button');
+    const photoField = bulkForm.dataset.photoField || 'photos';
+    const newFiles = new Map();
+    let processing = false;
+
+    const photoTiles = () => Array.from(photoGrid.querySelectorAll('.photo-tile'));
+
+    const updateSaveLabel = () => {
+      const count = photoTiles().length;
+      saveButton.textContent = count > 0
+        ? `Добавить ${count} ${plural(count, 'товар', 'товара', 'товаров')}`
+        : 'Добавить товары';
+    };
+
+    const updatePhotoUi = () => {
+      const count = photoTiles().length;
+      photoCount.textContent = `${count} из ${MAX_BULK_PHOTOS}`;
+      const full = count >= MAX_BULK_PHOTOS;
+      if (photoPicker) photoPicker.classList.toggle('is-disabled', full || processing);
+      if (photoInput) photoInput.disabled = processing || full;
+      if (saveButton) saveButton.disabled = processing;
+      if (titleInput) titleInput.disabled = processing;
+      bulkForm.querySelectorAll('input[name="category"]').forEach((radio) => {
+        radio.disabled = processing;
+      });
+      if (!processing) updateSaveLabel();
+    };
+
+    const addPhotoTile = (file) => {
+      const uid = `bulk-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+      const previewUrl = URL.createObjectURL(file);
+      const tile = document.createElement('div');
+      tile.className = 'photo-tile';
+      tile.dataset.newUid = uid;
+
+      const image = document.createElement('img');
+      image.src = previewUrl;
+      image.alt = 'Фото нового товара';
+      image.loading = 'lazy';
+      image.decoding = 'async';
+
+      const remove = document.createElement('button');
+      remove.className = 'photo-tile__remove';
+      remove.type = 'button';
+      remove.dataset.removePhoto = '';
+      remove.setAttribute('aria-label', 'Убрать фото');
+      remove.title = 'Убрать фото';
+      remove.innerHTML = iconClose;
+
+      tile.append(image, remove);
+      newFiles.set(uid, { file, previewUrl });
+      photoGrid.appendChild(tile);
+    };
+
+    const decodeImage = async (file) => {
+      if ('createImageBitmap' in window) {
+        try {
+          return await window.createImageBitmap(file, { imageOrientation: 'from-image' });
+        } catch {
+          // Ниже попробуем обычный способ — он тоже умеет открывать фото с телефона.
+        }
+      }
+
+      return new Promise((resolve, reject) => {
+        const image = new Image();
+        const objectUrl = URL.createObjectURL(file);
+        image.onload = () => {
+          URL.revokeObjectURL(objectUrl);
+          resolve(image);
+        };
+        image.onerror = () => {
+          URL.revokeObjectURL(objectUrl);
+          reject(new Error('Не удалось открыть фото.'));
+        };
+        image.src = objectUrl;
+      });
+    };
+
+    const compressImage = async (file) => {
+      const image = await decodeImage(file);
+      const width = image.width || image.naturalWidth;
+      const height = image.height || image.naturalHeight;
+      if (!width || !height) throw new Error('Не удалось понять размер фото.');
+
+      const maxSide = 1600;
+      const ratio = Math.min(1, maxSide / Math.max(width, height));
+      const targetWidth = Math.max(1, Math.round(width * ratio));
+      const targetHeight = Math.max(1, Math.round(height * ratio));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = targetWidth;
+      canvas.height = targetHeight;
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('Не удалось подготовить фото.');
+
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, targetWidth, targetHeight);
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = 'high';
+      context.drawImage(image, 0, 0, targetWidth, targetHeight);
+      if (typeof image.close === 'function') image.close();
+
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.86));
+      if (!blob) throw new Error('Не удалось сжать фото.');
+
+      const baseName = (file.name || 'photo').replace(/\.[^.]+$/, '') || 'photo';
+      return new File([blob], `${baseName}.jpg`, {
+        type: 'image/jpeg',
+        lastModified: Date.now(),
+      });
+    };
+
+    const setProcessing = (value) => {
+      processing = value;
+      bulkForm.setAttribute('aria-busy', value ? 'true' : 'false');
+      updatePhotoUi();
+    };
+
+    const handlePhotoSelection = async (fileList) => {
+      if (processing) return;
+
+      const files = Array.from(fileList || []);
+      photoInput.value = '';
+      if (files.length === 0) return;
+
+      clearFieldError('bulk-photo-error');
+      clearFieldError('bulk-form-error');
+
+      const remaining = MAX_BULK_PHOTOS - photoTiles().length;
+      if (remaining <= 0) {
+        setFieldError('bulk-photo-error', `Можно добавить не больше ${MAX_BULK_PHOTOS} фото за раз.`);
+        return;
+      }
+
+      const filesToProcess = files.slice(0, remaining);
+      const skipped = files.length - filesToProcess.length;
+      let failed = 0;
+      let added = 0;
+
+      setProcessing(true);
+
+      for (let index = 0; index < filesToProcess.length; index += 1) {
+        const file = filesToProcess[index];
+        photoStatus.textContent = `Готовим фото ${index + 1} из ${filesToProcess.length}…`;
+
+        if (!file.type || !file.type.startsWith('image/')) {
+          failed += 1;
+          continue;
+        }
+
+        try {
+          const compressed = await compressImage(file);
+          addPhotoTile(compressed);
+          added += 1;
+          updatePhotoUi();
+        } catch {
+          failed += 1;
+        }
+      }
+
+      setProcessing(false);
+      photoStatus.textContent = added > 0
+        ? 'Фото готовы и уменьшены для быстрой загрузки.'
+        : '';
+
+      const messages = [];
+      if (added === 0) messages.push('Не получилось открыть выбранные фото. Попробуйте выбрать другие.');
+      else if (failed > 0) messages.push('Некоторые фото не удалось открыть. Попробуйте добавить их ещё раз.');
+      if (skipped > 0) messages.push(`За один раз можно добавить не больше ${MAX_BULK_PHOTOS} фото — лишние не добавлены.`);
+      if (messages.length) setFieldError('bulk-photo-error', messages.join(' '));
+    };
+
+    photoInput.addEventListener('change', () => {
+      handlePhotoSelection(photoInput.files);
+    });
+
+    photoGrid.addEventListener('click', (event) => {
+      if (processing || !(event.target instanceof Element)) return;
+
+      const remove = event.target.closest('[data-remove-photo]');
+      if (!remove) return;
+
+      const tile = remove.closest('.photo-tile');
+      if (!tile) return;
+
+      if (tile.dataset.newUid) {
+        const entry = newFiles.get(tile.dataset.newUid);
+        if (entry) URL.revokeObjectURL(entry.previewUrl);
+        newFiles.delete(tile.dataset.newUid);
+      }
+
+      tile.remove();
+      updatePhotoUi();
+      clearFieldError('bulk-photo-error');
+    });
+
+    titleInput.addEventListener('input', () => {
+      if (titleInput.value.trim()) {
+        clearFieldError('bulk-title-error');
+        titleInput.removeAttribute('aria-invalid');
+      }
+    });
+
+    bulkForm.querySelectorAll('input[name="category"]').forEach((radio) => {
+      radio.addEventListener('change', () => clearFieldError('bulk-category-error'));
+    });
+
+    const scrollAndFocus = (element) => {
+      if (!element) return;
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      element.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
+      if (typeof element.focus === 'function') element.focus({ preventScroll: true });
+    };
+
+    bulkForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      if (processing) return;
+
+      clearFieldError('bulk-form-error');
+      clearFieldError('bulk-title-error');
+      clearFieldError('bulk-category-error');
+      clearFieldError('bulk-photo-error');
+      titleInput.removeAttribute('aria-invalid');
+
+      const title = titleInput.value.replace(/\s+/g, ' ').trim();
+      const categoryInput = bulkForm.querySelector('input[name="category"]:checked');
+      const tiles = photoTiles();
+      let firstInvalid = null;
+
+      if (!title) {
+        setFieldError('bulk-title-error', 'Введите название для всех товаров.');
+        titleInput.setAttribute('aria-invalid', 'true');
+        firstInvalid = firstInvalid || titleInput;
+      }
+
+      if (!categoryInput) {
+        setFieldError('bulk-category-error', 'Выберите категорию для товаров.');
+        firstInvalid = firstInvalid || bulkForm.querySelector('input[name="category"]');
+      }
+
+      if (tiles.length === 0) {
+        setFieldError('bulk-photo-error', 'Добавьте хотя бы одно фото.');
+        firstInvalid = firstInvalid || photoError;
+      }
+
+      if (firstInvalid) {
+        scrollAndFocus(firstInvalid);
+        return;
+      }
+
+      const entries = [];
+      for (const tile of tiles) {
+        if (!tile.dataset.newUid) continue;
+        const entry = newFiles.get(tile.dataset.newUid);
+        if (!entry) continue;
+        entries.push({ tile, uid: tile.dataset.newUid, ...entry });
+      }
+
+      if (entries.length === 0) return;
+
+      const total = entries.length;
+      let success = 0;
+      let failed = 0;
+      let firstError = '';
+
+      setProcessing(true);
+
+      for (let index = 0; index < entries.length; index += 1) {
+        const entry = entries[index];
+        photoStatus.textContent = `Добавляю ${index + 1} из ${total}…`;
+        saveButton.textContent = `Добавляю ${index + 1} из ${total}…`;
+
+        const formData = new FormData();
+        formData.append('title', title);
+        formData.append('category', categoryInput.value);
+        formData.append('sizes', '[]');
+        formData.append('removeImageIds', '[]');
+        formData.append('order', JSON.stringify(['new:0']));
+        formData.append(photoField, entry.file, entry.file.name);
+
+        try {
+          await requestJson('/api/admin/products', { method: 'POST', body: formData });
+          success += 1;
+          entry.tile.remove();
+          URL.revokeObjectURL(entry.previewUrl);
+          newFiles.delete(entry.uid);
+          updatePhotoUi();
+        } catch (error) {
+          failed += 1;
+          if (!firstError) firstError = error.message || 'Не получилось добавить товар.';
+        }
+      }
+
+      if (failed === 0 && success === total) {
+        window.location.assign(`/admin?added=${success}`);
+        return;
+      }
+
+      if (success > 0) {
+        formError.textContent = `Добавлено ${success} ${plural(success, 'товар', 'товара', 'товаров')}. Не получилось добавить ${failed} ${plural(failed, 'товар', 'товара', 'товаров')}. Оставшиеся фото можно попробовать ещё раз.`;
+        photoStatus.textContent = `Готово: добавлено ${success} из ${total}.`;
+      } else {
+        formError.textContent = firstError || 'Не получилось добавить товары. Попробуйте ещё раз.';
+        photoStatus.textContent = '';
+      }
+
+      formError.hidden = false;
+      setProcessing(false);
+      scrollAndFocus(formError);
     });
 
     updatePhotoUi();

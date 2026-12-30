@@ -67,13 +67,18 @@ function render_document(
     string $themeColor = '#fbf6ef',
     string $bodyClass = ''
 ): string {
+    $assetVersion = '20261230-2';
+    $withVersion = static function (string $href) use ($assetVersion): string {
+        return str_contains($href, '?') ? $href : $href . '?v=' . $assetVersion;
+    };
+
     $styleLinks = '';
     foreach (array_merge(['/assets/css/base.css'], $styles) as $href) {
-        $styleLinks .= '<link rel="stylesheet" href="' . e($href) . '">' . "\n  ";
+        $styleLinks .= '<link rel="stylesheet" href="' . e($withVersion($href)) . '">' . "\n  ";
     }
     $scriptTags = '';
     foreach ($scripts as $href) {
-        $scriptTags .= '<script src="' . e($href) . '" defer></script>' . "\n  ";
+        $scriptTags .= '<script src="' . e($withVersion($href)) . '" defer></script>' . "\n  ";
     }
 
     $meta = '';

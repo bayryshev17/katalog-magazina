@@ -106,12 +106,14 @@ try {
             html_response(admin_login_page($settings['shopName']));
         }
 
+        $added = isset($_GET['added']) && ctype_digit((string) $_GET['added']) ? (int) $_GET['added'] : 0;
         html_response(admin_products_page(
             $settings['shopName'],
             $session,
             list_admin_products(),
             isset($_GET['saved']) && $_GET['saved'] === '1',
-            isset($_GET['notfound']) && $_GET['notfound'] === '1'
+            isset($_GET['notfound']) && $_GET['notfound'] === '1',
+            $added
         ));
     }
 
@@ -210,6 +212,12 @@ try {
         $session = require_admin_page();
         $settings = get_settings();
         html_response(admin_product_form_page($settings['shopName'], $session));
+    }
+
+    if ($method === 'GET' && $path === '/admin/products/bulk') {
+        $session = require_admin_page();
+        $settings = get_settings();
+        html_response(admin_bulk_product_form_page($settings['shopName'], $session));
     }
 
     if ($method === 'GET' && preg_match('#^/admin/products/([1-9]\d*)/edit$#', $path, $matches)) {

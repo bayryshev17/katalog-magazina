@@ -565,3 +565,25 @@ test('новая форма товара показывает удобный в�
   assert.match(form.text, /«Нет в наличии»/);
   assert.match(form.text, /Сохранить/);
 });
+
+test('групповое добавление: фото, общее название и категория', async () => {
+  const list = await admin.html('/admin');
+  assert.match(list.text, /href="\/admin\/products\/bulk"/);
+  assert.match(list.text, /Добавить несколько/);
+
+  const form = await admin.html('/admin/products/bulk');
+  assert.equal(form.response.status, 200);
+  assert.match(form.text, /id="bulk-form"/);
+  assert.match(form.text, /data-photo-field="photos"/);
+  assert.match(form.text, /id="bulk-photo-input"/);
+  assert.match(form.text, /accept="image\/\*"/);
+  assert.match(form.text, /multiple/);
+  assert.match(form.text, /id="bulk-name"/);
+  assert.match(form.text, /name="category"/);
+  assert.match(form.text, /id="bulk-save-button"/);
+  assert.match(form.text, /каждое фото станет отдельной карточкой/i);
+  assert.doesNotMatch(form.text, /name="sizePreset"/);
+
+  const added = await admin.html('/admin?added=3');
+  assert.match(added.text, /Добавлено 3 товара/);
+});
